@@ -11,9 +11,14 @@
 //!
 //! Statements are classified per fixture as: parse error / bridge `None`
 //! (unsupported — histogrammed by T-SQL `Statement` variant name) / per-dialect
-//! emit error / converted (all three dialects emitted successfully). The test
-//! prints a per-fixture summary table and the unsupported-variant histogram to
-//! stdout.
+//! emit error / dialect-specific passthrough / converted (all three dialects
+//! emitted successfully). "Dialect-specific passthrough" counts lowered
+//! statements whose common AST is `Statement::DialectSpecific` — e.g. the
+//! PostgreSQL emitter's graceful fallback that comments out the original
+//! T-SQL instead of converting it. They are *not* conversions, so they are
+//! shown as their own column and never counted toward `converted_all`. The
+//! test prints a per-fixture summary table and the unsupported-variant
+//! histogram to stdout.
 //!
 //! Intentionally broken fixtures (`incomplete_*.sql`, `edge_cases/`) must flow
 //! through `parse_with_errors` without panicking — a panic on them fails this
@@ -21,7 +26,10 @@
 //!
 //! `dogfooding/coverage-baseline.json` is a **ratchet** baseline of per-fixture
 //! `lowered` and `converted_all`: the test fails when either drops below the
-//! stored value. Regenerate the baseline (and succeed) with:
+//! stored value. Per-fixture `dialect_specific` is recorded for observability
+//! only and is deliberately **not** ratcheted: real conversion work turns
+//! passthrough into real conversions, so that count is expected to shrink.
+//! Regenerate the baseline (and succeed) with:
 //!
 //! ```text
 //! UPDATE_COVERAGE_BASELINE=1 cargo nextest run -p schema-diff \
@@ -39,6 +47,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use common_sql::ast::Statement as CommonStatement;
 use mysql_emitter::EmitterConfig as MySqlEmitterConfig;
 use mysql_emitter::MySqlEmitter;
 use postgresql_emitter::EmissionConfig as PostgreSqlEmitterConfig;
@@ -57,6 +66,8 @@ const UPDATE_BASELINE_ENV: &str = "UPDATE_COVERAGE_BASELINE";
 /// Explanation embedded in the baseline JSON for future readers.
 const BASELINE_COMMENT: &str = "Ratchet baseline: per-fixture lowered / converted_all \
 minimums for schema-diff's conversion_coverage test. Never hand-edit downward. \
+dialect_specific is recorded for observability only and is NOT ratcheted \
+(real conversion work is expected to shrink it). \
 Regenerate with UPDATE_COVERAGE_BASELINE=1 cargo nextest run -p schema-diff \
 -E 'test(conversion_coverage)'";
 
@@ -133,6 +144,10 @@ struct FixtureCounts {
     parse_errors: usize,
     /// Statements that lowered to the common AST (`to_common_sql` → `Some`).
     lowered: usize,
+    /// Lowered statements that are common AST `Statement::DialectSpecific`
+    /// (graceful fallback: original T-SQL preserved as a commented-out block
+    /// plus a guidance comment, not a real conversion).
+    dialect_specific: usize,
     /// Statements where all three dialect emitters succeeded.
     converted_all: usize,
     /// Per-dialect emit failure counts, indexed by [`DIALECTS`].
@@ -191,6 +206,9 @@ fn measure_fixture(sql: &str) -> (FixtureCounts, BTreeMap<String, usize>) {
             continue;
         };
         counts.lowered += 1;
+        if matches!(common, CommonStatement::DialectSpecific { .. }) {
+            counts.dialect_specific += 1;
+        }
         let results = [
             mysql.emit(&common).is_ok(),
             pg.emit(&common).is_ok(),
@@ -226,6 +244,12 @@ struct CoverageBaseline {
 struct FixtureBaseline {
     lowered: usize,
     converted_all: usize,
+    /// Recorded for observability only — never ratcheted. Real conversions
+    /// turn `DialectSpecific` passthrough into lowered statements, so this
+    /// count is expected to *shrink* over time; a ratchet here would lock
+    /// passthrough in place and punish genuine conversion work.
+    #[serde(default)]
+    dialect_specific: usize,
 }
 
 fn baseline_from(per_fixture: &BTreeMap<String, FixtureCounts>) -> CoverageBaseline {
@@ -237,6 +261,7 @@ fn baseline_from(per_fixture: &BTreeMap<String, FixtureCounts>) -> CoverageBasel
                 FixtureBaseline {
                     lowered: counts.lowered,
                     converted_all: counts.converted_all,
+                    dialect_specific: counts.dialect_specific,
                 },
             )
         })
@@ -277,11 +302,12 @@ fn conversion_coverage_gate() {
         fixtures.len()
     );
     println!(
-        "{:<nw$}  {:>10} {:>12} {:>7} {:>13} {:>10} {:>6} {:>11}",
+        "{:<nw$}  {:>10} {:>12} {:>7} {:>16} {:>13} {:>10} {:>6} {:>11}",
         "fixture",
         "statements",
         "parse_errors",
         "lowered",
+        "dialect_specific",
         "converted_all",
         "mysql_fail",
         "pg_fail",
@@ -299,16 +325,18 @@ fn conversion_coverage_gate() {
         totals.statements += counts.statements;
         totals.parse_errors += counts.parse_errors;
         totals.lowered += counts.lowered;
+        totals.dialect_specific += counts.dialect_specific;
         totals.converted_all += counts.converted_all;
         for i in 0..DIALECTS.len() {
             totals.emit_failures[i] += counts.emit_failures[i];
         }
         println!(
-            "{:<nw$}  {:>10} {:>12} {:>7} {:>13} {:>10} {:>6} {:>11}",
+            "{:<nw$}  {:>10} {:>12} {:>7} {:>16} {:>13} {:>10} {:>6} {:>11}",
             name,
             counts.statements,
             counts.parse_errors,
             counts.lowered,
+            counts.dialect_specific,
             counts.converted_all,
             counts.emit_failures[0],
             counts.emit_failures[1],
@@ -318,13 +346,14 @@ fn conversion_coverage_gate() {
         per_fixture.insert(name.clone(), counts);
     }
 
-    println!("{}", "-".repeat(name_width + 78));
+    println!("{}", "-".repeat(name_width + 95));
     println!(
-        "{:<nw$}  {:>10} {:>12} {:>7} {:>13} {:>10} {:>6} {:>11}",
+        "{:<nw$}  {:>10} {:>12} {:>7} {:>16} {:>13} {:>10} {:>6} {:>11}",
         "TOTAL",
         totals.statements,
         totals.parse_errors,
         totals.lowered,
+        totals.dialect_specific,
         totals.converted_all,
         totals.emit_failures[0],
         totals.emit_failures[1],

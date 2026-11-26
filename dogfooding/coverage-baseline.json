@@ -1,41 +1,50 @@
 {
-  "comment": "Ratchet baseline: per-fixture lowered / converted_all minimums for schema-diff's conversion_coverage test. Never hand-edit downward. Regenerate with UPDATE_COVERAGE_BASELINE=1 cargo nextest run -p schema-diff -E 'test(conversion_coverage)'",
+  "comment": "Ratchet baseline: per-fixture lowered / converted_all minimums for schema-diff's conversion_coverage test. Never hand-edit downward. dialect_specific is recorded for observability only and is NOT ratcheted (real conversion work is expected to shrink it). Regenerate with UPDATE_COVERAGE_BASELINE=1 cargo nextest run -p schema-diff -E 'test(conversion_coverage)'",
   "fixtures": {
     "edge_cases/empty.sql": {
       "lowered": 0,
-      "converted_all": 0
+      "converted_all": 0,
+      "dialect_specific": 0
     },
     "edge_cases/long_line.sql": {
       "lowered": 1,
-      "converted_all": 1
+      "converted_all": 1,
+      "dialect_specific": 0
     },
     "edge_cases/unicode.sql": {
       "lowered": 5,
-      "converted_all": 5
+      "converted_all": 5,
+      "dialect_specific": 0
     },
     "incomplete_typing.sql": {
       "lowered": 9,
-      "converted_all": 6
+      "converted_all": 6,
+      "dialect_specific": 3
     },
     "incomplete_wip.sql": {
       "lowered": 3,
-      "converted_all": 2
+      "converted_all": 2,
+      "dialect_specific": 1
     },
     "migration_input.sql": {
       "lowered": 17,
-      "converted_all": 12
+      "converted_all": 12,
+      "dialect_specific": 5
     },
     "sp_complex_logic.sql": {
       "lowered": 17,
-      "converted_all": 1
+      "converted_all": 1,
+      "dialect_specific": 16
     },
     "sp_multi_batch_migration.sql": {
       "lowered": 76,
-      "converted_all": 73
+      "converted_all": 73,
+      "dialect_specific": 3
     },
     "stored_procedure.sql": {
       "lowered": 1,
-      "converted_all": 0
+      "converted_all": 0,
+      "dialect_specific": 1
     }
   }
 }
