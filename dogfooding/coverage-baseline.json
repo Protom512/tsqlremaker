@@ -1,0 +1,41 @@
+{
+  "comment": "Ratchet baseline: per-fixture lowered / converted_all minimums for schema-diff's conversion_coverage test. Never hand-edit downward. Regenerate with UPDATE_COVERAGE_BASELINE=1 cargo nextest run -p schema-diff -E 'test(conversion_coverage)'",
+  "fixtures": {
+    "edge_cases/empty.sql": {
+      "lowered": 0,
+      "converted_all": 0
+    },
+    "edge_cases/long_line.sql": {
+      "lowered": 1,
+      "converted_all": 1
+    },
+    "edge_cases/unicode.sql": {
+      "lowered": 5,
+      "converted_all": 5
+    },
+    "incomplete_typing.sql": {
+      "lowered": 9,
+      "converted_all": 6
+    },
+    "incomplete_wip.sql": {
+      "lowered": 3,
+      "converted_all": 2
+    },
+    "migration_input.sql": {
+      "lowered": 17,
+      "converted_all": 12
+    },
+    "sp_complex_logic.sql": {
+      "lowered": 17,
+      "converted_all": 1
+    },
+    "sp_multi_batch_migration.sql": {
+      "lowered": 76,
+      "converted_all": 73
+    },
+    "stored_procedure.sql": {
+      "lowered": 1,
+      "converted_all": 0
+    }
+  }
+}

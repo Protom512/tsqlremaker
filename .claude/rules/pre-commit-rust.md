@@ -19,7 +19,12 @@ cargo clippy --all-targets -- -D warnings
 
 # 4. テスト
 cargo nextest run --workspace
+
+# 5. WASM feature コンパイル（crates/wasm を触る場合。詳細は wasm-test-gating.md）
+cargo check -p tsql-remaker-wasm --features wasm
 ```
+
+> **wasm クレート変更時**: 上記5に加え、wasm-bindgen テストは `cfg(target_arch = "wasm32")` ゲート必須・実行検証は `wasm-pack test --node`。native nextest に wasm テストが含まれないのは期待動作（回帰ではない）。詳細は `wasm-test-gating.md`。
 
 ## 完了宣言の基準（Definition of Ready）
 
