@@ -1,0 +1,50 @@
+{
+  "comment": "Ratchet baseline: per-dialect reparse attempts/ok/err minimums plus classified known failures for schema-diff's reparse_validity test. Never hand-edit attempts/ok/err or remove known_failures entries. classification is one of: emitter bug | checker limit | broken fixture origin. New failures are never absorbed silently — the gate fails on any failure identity missing from known_failures. err decreasing is an improvement: the gate passes but asks you to regenerate. Regenerate with UPDATE_REPARSE_BASELINE=1 cargo nextest run -p schema-diff -E 'test(reparse_validity)'",
+  "dialects": {
+    "mysql": {
+      "attempts": 108,
+      "ok": 106,
+      "err": 2
+    },
+    "postgresql": {
+      "attempts": 108,
+      "ok": 107,
+      "err": 1
+    },
+    "sqlite": {
+      "attempts": 108,
+      "ok": 107,
+      "err": 1
+    }
+  },
+  "known_failures": [
+    {
+      "fixture": "edge_cases/unicode.sql",
+      "stmt_index": 9,
+      "dialect": "mysql",
+      "classification": "emitter bug",
+      "note": "Bridge convert_insert_source drops the hex-literal VALUES row (Literal::Hex -> None), leaving Values(vec![]); the mysql emitter renders a dangling 'VALUES ' with no zero-row guard. Invalid T-SQL->MySQL output; fix planned in t7 (bridge Literal::Hex support)."
+    },
+    {
+      "fixture": "edge_cases/unicode.sql",
+      "stmt_index": 9,
+      "dialect": "postgresql",
+      "classification": "emitter bug",
+      "note": "Bridge convert_insert_source drops the hex-literal VALUES row (Literal::Hex -> None), leaving Values(vec![]); the postgresql emitter renders a dangling 'VALUES ' with no zero-row guard. Invalid T-SQL->PostgreSQL output; fix planned in t7 (bridge Literal::Hex support)."
+    },
+    {
+      "fixture": "edge_cases/unicode.sql",
+      "stmt_index": 9,
+      "dialect": "sqlite",
+      "classification": "emitter bug",
+      "note": "Bridge convert_insert_source drops the hex-literal VALUES row (Literal::Hex -> None), leaving Values(vec![]); the sqlite emitter renders a dangling 'VALUES ' with no zero-row guard. Invalid T-SQL->SQLite output; fix planned in t7 (bridge Literal::Hex support)."
+    },
+    {
+      "fixture": "sp_complex_logic.sql",
+      "stmt_index": 15,
+      "dialect": "mysql",
+      "classification": "emitter bug",
+      "note": "FROM #eligible_customers is emitted verbatim (mysql emitter render_qualified_name does not quote or route temp tables through convert_temp_table); in MySQL '#' starts a line comment, so the statement truncates mid-FROM and the reparse hits EOF."
+    }
+  ]
+}

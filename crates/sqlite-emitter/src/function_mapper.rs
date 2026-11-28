@@ -26,7 +26,15 @@ use crate::converters::FunctionConverter;
 /// # Deprecation
 ///
 /// 後方互換のため残置されています。新規コードは
-/// [`FunctionConverter::map_function_name`] を使用してください。
+/// [`FunctionConverter::map_function_call`] を使用してください。
+///
+/// # Notes
+///
+/// Task t4 で emission 経路が `FunctionConverter::map_function_call` へ
+/// 移行されたため、本 shim の非テスト呼び出し元が存在しない。
+/// 既存テスト (本モジュール単体テストと、converters::function の parity
+/// テスト) が本関数を参照するため残置する。
+#[allow(dead_code)]
 #[must_use]
 pub fn map_function_name(name: &str) -> Option<&'static str> {
     FunctionConverter::map_function_name(name)

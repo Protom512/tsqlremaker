@@ -113,6 +113,7 @@ rstest = { workspace = true }
 # matchers. Both are dev-only — they never reach the published artifact.
 assert_cmd = "2"
 predicates = "3"
+sqlparser = "0.64.0"
 
 [lints]
 workspace = true

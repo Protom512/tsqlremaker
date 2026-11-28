@@ -37,8 +37,8 @@
       "dialect_specific": 16
     },
     "sp_multi_batch_migration.sql": {
-      "lowered": 76,
-      "converted_all": 73,
+      "lowered": 84,
+      "converted_all": 81,
       "dialect_specific": 3
     },
     "stored_procedure.sql": {

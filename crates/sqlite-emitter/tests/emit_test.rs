@@ -113,3 +113,52 @@ fn test_emit_select_distinct() {
     assert!(sqlite_sql.contains("SELECT"));
     assert!(!sqlite_sql.contains("DISTINCT"));
 }
+
+/// GETDATE() / GETUTCDATE() の変換テスト (Task t4 回帰: `datetime('now')()` バグ)
+///
+/// GETDATE() は完結した呼び出し式 `datetime('now')` に変換されるため、
+/// 汎用の引数括弧 `()` をさらに付加してはならない。旧実装はマッピング結果
+/// `datetime('now')` を「名前」として扱い `()` を付加し、`datetime('now')()`
+/// という不正な SQL を生成していた。
+#[test]
+fn test_emit_getdate_and_getutcdate_are_complete_calls() {
+    for sql in ["SELECT GETDATE()", "SELECT GETUTCDATE()"] {
+        let statements = parse(sql).unwrap();
+        let common_stmt = to_common_sql(&statements[0]).unwrap();
+
+        let config = EmitterConfig::default();
+        let mut emitter = SqliteEmitter::new(config);
+        let sqlite_sql = emitter.emit(&common_stmt).unwrap();
+
+        assert!(
+            sqlite_sql.contains("datetime('now')"),
+            "{sql}: expected datetime('now') in output, got: {sqlite_sql}"
+        );
+        assert!(
+            !sqlite_sql.contains(")()"),
+            "{sql}: extra empty arg list must not be appended, got: {sqlite_sql}"
+        );
+    }
+}
+
+/// INSERT ... VALUES 内の GETDATE() も完結した呼び出し式に変換されること
+/// (E2E reparse_validity が検出した実障害の形状: sp_multi_batch_migration.sql)
+#[test]
+fn test_emit_insert_values_getdate() {
+    let sql = "INSERT INTO events (name, created_at) VALUES ('x', GETDATE())";
+    let statements = parse(sql).unwrap();
+    let common_stmt = to_common_sql(&statements[0]).unwrap();
+
+    let config = EmitterConfig::default();
+    let mut emitter = SqliteEmitter::new(config);
+    let sqlite_sql = emitter.emit(&common_stmt).unwrap();
+
+    assert!(
+        sqlite_sql.contains("datetime('now')"),
+        "expected datetime('now') in output, got: {sqlite_sql}"
+    );
+    assert!(
+        !sqlite_sql.contains(")()"),
+        "extra empty arg list must not be appended, got: {sqlite_sql}"
+    );
+}

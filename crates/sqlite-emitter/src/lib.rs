@@ -56,7 +56,7 @@ mod error;
 mod function_mapper;
 
 pub use config::EmitterConfig;
-pub use converters::FunctionConverter;
+pub use converters::{FunctionConverter, FunctionMapping};
 pub use error::EmitError;
 
 use common_sql::ast::clause::{GroupByItem, OrderByClause, SortDirection};
@@ -661,11 +661,20 @@ impl SqliteEmitter {
             return self.emit_datediff(name, args);
         }
 
-        // 関数名を変換（T-SQL → SQLite）
-        let sqlite_name = function_mapper::map_function_name(&upper_name)
-            .map(str::to_string)
-            .unwrap_or_else(|| name.value().to_string());
-        self.write(&sqlite_name);
+        // 関数を変換（T-SQL → SQLite）。
+        // CompleteCall は引数込みの完結した呼び出し式 (例: GETDATE() →
+        // `datetime('now')`) なので、そのまま出力し元の引数は描画しない
+        // (Task t4: `datetime('now')()` 生成バグの根本修正)。
+        // Rename / 未マッピングは名前を置換してから元の引数を描画する。
+        let mapped_name = match FunctionConverter::map_function_call(&upper_name) {
+            Some(FunctionMapping::CompleteCall(text)) => {
+                self.write(text);
+                return Ok(());
+            }
+            Some(FunctionMapping::Rename(sqlite_name)) => sqlite_name.to_string(),
+            None => name.value().to_string(),
+        };
+        self.write(&mapped_name);
         self.write("(");
 
         if distinct {

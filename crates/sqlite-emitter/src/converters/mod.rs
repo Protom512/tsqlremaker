@@ -9,4 +9,4 @@
 
 pub mod function;
 
-pub use function::FunctionConverter;
+pub use function::{FunctionConverter, FunctionMapping};
