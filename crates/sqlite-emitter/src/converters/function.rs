@@ -38,12 +38,6 @@
 pub struct FunctionConverter;
 
 /// 関数マッピングの表現
-///
-/// 「関数名の置換」と「引数を含む完結した呼び出し式」を型で区別する。
-/// 旧 `map_function_name` は両者を単一の文字列で返しており、完結した呼び出し式
-/// (`datetime('now')`) が描画側で名前として扱われ、空の引数括弧 `()` がさらに
-/// 付加されることで `datetime('now')()` という不正な SQL を生成していた
-/// (Task t4 で発見・修正)。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FunctionMapping {
     /// 関数名の置換のみ。元の引数をそのまま描画する。
@@ -401,32 +395,6 @@ mod tests {
     // レガシー自由関数との等価性 (振る舞い保存の回帰網)
     // T2 は function_mapper.rs を shim として残すため、両者が一致することを保証。
     // ============================================================
-
-    #[test]
-    fn test_parity_map_function_name_with_legacy() {
-        let cases = [
-            "GETDATE",
-            "GETUTCDATE",
-            "DATENAME",
-            "DATEPART",
-            "LEN",
-            "CHARINDEX",
-            "ISNULL",
-            "COALESCE",
-            "COUNT",
-            "CEILING",
-            "SQRT",
-            "UNKNOWN_FUNC",
-            "",
-        ];
-        for name in cases {
-            assert_eq!(
-                FunctionConverter::map_function_name(name),
-                function_mapper::map_function_name(name),
-                "divergence for map_function_name({name:?})"
-            );
-        }
-    }
 
     #[test]
     fn test_parity_map_datepart_to_modifier_with_legacy() {

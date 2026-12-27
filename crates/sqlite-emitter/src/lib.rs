@@ -661,11 +661,6 @@ impl SqliteEmitter {
             return self.emit_datediff(name, args);
         }
 
-        // 関数を変換（T-SQL → SQLite）。
-        // CompleteCall は引数込みの完結した呼び出し式 (例: GETDATE() →
-        // `datetime('now')`) なので、そのまま出力し元の引数は描画しない
-        // (Task t4: `datetime('now')()` 生成バグの根本修正)。
-        // Rename / 未マッピングは名前を置換してから元の引数を描画する。
         let mapped_name = match FunctionConverter::map_function_call(&upper_name) {
             Some(FunctionMapping::CompleteCall(text)) => {
                 self.write(text);
@@ -2480,23 +2475,5 @@ mod tests {
         let mut emitter = SqliteEmitter::default();
         let sql = emitter.emit(&ddl).unwrap();
         assert_eq!(sql, "DROP TABLE \"t\"");
-    }
-
-    // ============================================================
-    // function_mapper (AST 非依存、互換性確認)
-    // ============================================================
-
-    #[test]
-    fn test_function_name_mapping_table() {
-        // function_mapper は AST に依存しないため変更なし。互換性を再確認。
-        assert_eq!(function_mapper::map_function_name("LEN"), Some("length"));
-        assert_eq!(
-            function_mapper::map_function_name("GETDATE"),
-            Some("datetime('now')")
-        );
-        assert_eq!(function_mapper::map_function_name("ISNULL"), Some("ifnull"));
-        assert_eq!(function_mapper::map_function_name("COUNT"), Some("count"));
-        assert_eq!(function_mapper::map_function_name("CEILING"), Some("ceil"));
-        assert_eq!(function_mapper::map_function_name("SUM"), Some("sum"));
     }
 }

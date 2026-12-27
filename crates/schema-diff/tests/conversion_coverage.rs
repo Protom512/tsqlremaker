@@ -1,44 +1,3 @@
-//! E2E conversion coverage gate over the dogfooding corpus.
-//!
-//! Measures the full conversion pipeline on every fixture under
-//! `dogfooding/fixtures/` (including `edge_cases/`):
-//!
-//! ```text
-//! T-SQL text --parse_with_errors--> tsql_parser::ast::Statement
-//!            --to_common_sql--> common_sql::ast::Statement (lowered)
-//!            --emit--> mysql / postgresql / sqlite SQL text
-//! ```
-//!
-//! Statements are classified per fixture as: parse error / bridge `None`
-//! (unsupported — histogrammed by T-SQL `Statement` variant name) / per-dialect
-//! emit error / dialect-specific passthrough / converted (all three dialects
-//! emitted successfully). "Dialect-specific passthrough" counts lowered
-//! statements whose common AST is `Statement::DialectSpecific` — e.g. the
-//! PostgreSQL emitter's graceful fallback that comments out the original
-//! T-SQL instead of converting it. They are *not* conversions, so they are
-//! shown as their own column and never counted toward `converted_all`. The
-//! test prints a per-fixture summary table and the unsupported-variant
-//! histogram to stdout.
-//!
-//! Intentionally broken fixtures (`incomplete_*.sql`, `edge_cases/`) must flow
-//! through `parse_with_errors` without panicking — a panic on them fails this
-//! test by definition.
-//!
-//! `dogfooding/coverage-baseline.json` is a **ratchet** baseline of per-fixture
-//! `lowered` and `converted_all`: the test fails when either drops below the
-//! stored value. Per-fixture `dialect_specific` is recorded for observability
-//! only and is deliberately **not** ratcheted: real conversion work turns
-//! passthrough into real conversions, so that count is expected to shrink.
-//! Regenerate the baseline (and succeed) with:
-//!
-//! ```text
-//! UPDATE_COVERAGE_BASELINE=1 cargo nextest run -p schema-diff \
-//!   -E 'test(conversion_coverage)' -- --nocapture
-//! ```
-//!
-//! This gate only measures. It never changes parser / emitter behavior to
-//! raise the numbers — raising coverage is other tasks' job.
-
 #![allow(clippy::unwrap_used)]
 #![allow(clippy::panic)]
 #![allow(clippy::expect_used)]
@@ -59,11 +18,8 @@ use tsql_parser::ast::to_common_sql;
 use tsql_parser::ast::Statement;
 use tsql_parser::parse_with_errors;
 
-/// When this env var is set to `1`, the test regenerates the baseline file
-/// (from the current measurement) and succeeds instead of ratcheting.
 const UPDATE_BASELINE_ENV: &str = "UPDATE_COVERAGE_BASELINE";
 
-/// Explanation embedded in the baseline JSON for future readers.
 const BASELINE_COMMENT: &str = "Ratchet baseline: per-fixture lowered / converted_all \
 minimums for schema-diff's conversion_coverage test. Never hand-edit downward. \
 dialect_specific is recorded for observability only and is NOT ratcheted \
@@ -71,15 +27,8 @@ dialect_specific is recorded for observability only and is NOT ratcheted \
 Regenerate with UPDATE_COVERAGE_BASELINE=1 cargo nextest run -p schema-diff \
 -E 'test(conversion_coverage)'";
 
-/// Emitter order (and column order) used throughout: mysql, postgresql, sqlite.
 const DIALECTS: [&str; 3] = ["mysql", "postgresql", "sqlite"];
 
-// ===========================================================================
-// Path helpers
-// ===========================================================================
-
-/// Workspace root, resolved from `CARGO_MANIFEST_DIR` (`crates/schema-diff`)
-/// the same way `tsql-parser/tests/dogfood_quality.rs` reaches `dogfooding/`.
 fn workspace_root() -> PathBuf {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     dir.pop(); // crates/
@@ -97,9 +46,6 @@ fn baseline_path() -> PathBuf {
         .join("coverage-baseline.json")
 }
 
-/// Recursively collect `*.sql` fixtures under `root` as `(relative_key, path)`
-/// pairs. Keys use forward slashes so the baseline JSON is stable across
-/// platforms. Sorted by key for deterministic output order.
 fn collect_fixtures(root: &Path) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
     walk_dir(root, root, &mut out);
@@ -131,30 +77,16 @@ fn walk_dir(dir: &Path, root: &Path, out: &mut Vec<(String, PathBuf)>) {
     }
 }
 
-// ===========================================================================
-// Measurement
-// ===========================================================================
-
-/// Per-fixture pipeline counters.
 #[derive(Debug, Default)]
 struct FixtureCounts {
-    /// Successfully parsed statements (`parse_with_errors` statement list).
     statements: usize,
-    /// `parse_with_errors` error count (reported separately, not in `statements`).
     parse_errors: usize,
-    /// Statements that lowered to the common AST (`to_common_sql` → `Some`).
     lowered: usize,
-    /// Lowered statements that are common AST `Statement::DialectSpecific`
-    /// (graceful fallback: original T-SQL preserved as a commented-out block
-    /// plus a guidance comment, not a real conversion).
     dialect_specific: usize,
-    /// Statements where all three dialect emitters succeeded.
     converted_all: usize,
-    /// Per-dialect emit failure counts, indexed by [`DIALECTS`].
     emit_failures: [usize; 3],
 }
 
-/// Name of the T-SQL `Statement` variant, for the unsupported histogram.
 fn statement_variant(stmt: &Statement) -> &'static str {
     match stmt {
         Statement::Select(_) => "Select",
@@ -181,11 +113,6 @@ fn statement_variant(stmt: &Statement) -> &'static str {
     }
 }
 
-/// Measure one fixture: parse → lower → emit through all three dialects.
-///
-/// Returns the per-fixture counters plus its unsupported-variant histogram
-/// (T-SQL `Statement` variant name → count of `to_common_sql` → `None`).
-/// Broken SQL never panics here: `parse_with_errors` returns errors as values.
 fn measure_fixture(sql: &str) -> (FixtureCounts, BTreeMap<String, usize>) {
     let (stmts, errors) = parse_with_errors(sql);
     let mut counts = FixtureCounts {
@@ -227,16 +154,10 @@ fn measure_fixture(sql: &str) -> (FixtureCounts, BTreeMap<String, usize>) {
     (counts, histogram)
 }
 
-// ===========================================================================
-// Baseline (ratchet)
-// ===========================================================================
-
 #[derive(Debug, Serialize, Deserialize)]
 struct CoverageBaseline {
-    /// Human note embedded in the file (see [`BASELINE_COMMENT`]).
     #[serde(default)]
     comment: String,
-    /// Fixture relative key → ratchet minimums.
     fixtures: BTreeMap<String, FixtureBaseline>,
 }
 
@@ -244,10 +165,6 @@ struct CoverageBaseline {
 struct FixtureBaseline {
     lowered: usize,
     converted_all: usize,
-    /// Recorded for observability only — never ratcheted. Real conversions
-    /// turn `DialectSpecific` passthrough into lowered statements, so this
-    /// count is expected to *shrink* over time; a ratchet here would lock
-    /// passthrough in place and punish genuine conversion work.
     #[serde(default)]
     dialect_specific: usize,
 }
@@ -271,10 +188,6 @@ fn baseline_from(per_fixture: &BTreeMap<String, FixtureCounts>) -> CoverageBasel
         fixtures,
     }
 }
-
-// ===========================================================================
-// The gate
-// ===========================================================================
 
 #[test]
 fn conversion_coverage_gate() {
@@ -364,7 +277,6 @@ fn conversion_coverage_gate() {
     println!();
     println!("=== unsupported histogram (to_common_sql -> None, by T-SQL Statement variant) ===");
     let mut hist_rows: Vec<(&String, &usize)> = histogram.iter().collect();
-    // Deterministic display: count descending, then variant name ascending.
     hist_rows.sort_by(|a, b| b.1.cmp(a.1).then_with(|| a.0.cmp(b.0)));
     if hist_rows.is_empty() {
         println!("  (none — every parsed statement lowered)");
@@ -394,7 +306,6 @@ fn conversion_coverage_gate() {
     let stored: CoverageBaseline =
         serde_json::from_str(&raw).unwrap_or_else(|e| panic!("corrupt baseline JSON: {e}"));
 
-    // Ratchet: current per-fixture counts must never be below the baseline.
     let mut regressions: Vec<String> = Vec::new();
     for (name, base) in &stored.fixtures {
         let (cur_lowered, cur_converted) = per_fixture
