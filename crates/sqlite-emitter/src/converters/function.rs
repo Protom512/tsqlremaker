@@ -64,6 +64,7 @@ impl FunctionConverter {
 
             // 文字列関数
             "LEN" => Some(FunctionMapping::Rename("length")),
+            "DATALENGTH" => Some(FunctionMapping::Rename("length")),
             "CHARINDEX" => Some(FunctionMapping::Rename("instr")),
             "LEFT" => Some(FunctionMapping::Rename("substr")),
             "RIGHT" => Some(FunctionMapping::Rename("substr")),
@@ -93,6 +94,11 @@ impl FunctionConverter {
             // NULL 処理
             "ISNULL" => Some(FunctionMapping::Rename("ifnull")),
             "COALESCE" => Some(FunctionMapping::Rename("coalesce")),
+
+            "SYSDATETIME" => Some(FunctionMapping::CompleteCall("datetime('now')")),
+            "SYSUTCDATETIME" => Some(FunctionMapping::CompleteCall("datetime('now')")),
+            "PI" => Some(FunctionMapping::CompleteCall("3.141592653589793")),
+            "ASCII" => Some(FunctionMapping::Rename("unicode")),
 
             _ => None,
         }
@@ -137,6 +143,23 @@ impl FunctionConverter {
             "minute" | "mi" | "n" => Some(("minutes", 1)),
             "second" | "ss" | "s" => Some(("seconds", 1)),
             "millisecond" | "ms" => None,
+            _ => None,
+        }
+    }
+
+    /// DATEPART の単位を strftime の書式指定に変換する。
+    ///
+    /// 例: `"year"` → `"%Y"`, `"minute"` → `"%M"`。
+    /// 対応しない単位は `None` を返す。
+    #[must_use]
+    pub fn map_datepart_to_strftime_format(datepart: &str) -> Option<&'static str> {
+        match datepart {
+            "year" | "yyyy" | "yy" => Some("%Y"),
+            "month" | "mm" | "m" => Some("%m"),
+            "day" | "dd" | "d" => Some("%d"),
+            "hour" | "hh" => Some("%H"),
+            "minute" | "mi" | "n" => Some("%M"),
+            "second" | "ss" | "s" => Some("%S"),
             _ => None,
         }
     }

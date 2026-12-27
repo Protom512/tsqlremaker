@@ -19,7 +19,8 @@
 
 use common_sql::ast::{
     AlterTableAction, AlterTableStatement, ColumnConstraint, ColumnDef, CreateIndexStatement,
-    CreateTableStatement, DropIndexStatement, DropTableStatement, IndexColumn, TableConstraint,
+    CreateTableStatement, DropIndexStatement, DropTableStatement, Expression, IndexColumn,
+    TableConstraint,
 };
 
 use crate::error::EmitError;
@@ -192,7 +193,14 @@ impl SqliteEmitter {
         }
         if let Some(default_expr) = &col.default {
             self.write(" DEFAULT ");
-            self.visit_expression(default_expr)?;
+            match default_expr {
+                Expression::Literal(_) => self.visit_expression(default_expr)?,
+                _ => {
+                    self.write("(");
+                    self.visit_expression(default_expr)?;
+                    self.write(")");
+                }
+            }
         }
         for c in &col.constraints {
             self.visit_column_constraint(c)?;
