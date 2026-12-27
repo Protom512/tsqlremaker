@@ -1466,9 +1466,6 @@ fn create_table_bit_column_maps_to_boolean() {
 
 #[test]
 fn create_table_with_bit_column_lowers_to_create_table() {
-    // Fixture parity (sp_multi_batch_migration.sql): real CREATE TABLEs mix
-    // BIT flags with other convertible types; the whole statement must lower,
-    // with the BIT column surfacing as common-sql Boolean.
     let td = table_def(
         "products",
         vec![

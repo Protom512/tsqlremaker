@@ -946,8 +946,6 @@ fn convert_data_type(dt: &TsqlDataType) -> Option<SqlDataType> {
             length: o.map(u64::from),
         },
         TsqlDataType::UniqueIdentifier => SqlDataType::Uuid,
-        // Bit has a destination: common-sql Boolean (MySQL TINYINT(1),
-        // PostgreSQL BOOLEAN, SQLite INTEGER all emit for it).
         TsqlDataType::Bit => SqlDataType::Boolean,
         // No destination variant → None propagates to statement level (§0.6).
         TsqlDataType::SmallDateTime | TsqlDataType::Money | TsqlDataType::SmallMoney => {
@@ -1186,7 +1184,6 @@ mod tests {
 
     #[test]
     fn data_type_bit_maps_to_boolean() {
-        // Bit has a destination: common-sql Boolean.
         assert_eq!(
             convert_data_type(&TsqlDataType::Bit),
             Some(SqlDataType::Boolean)
@@ -1248,7 +1245,6 @@ mod tests {
 
     #[test]
     fn column_def_bit_maps_to_boolean() {
-        // Bit maps to common-sql Boolean, so the column converts.
         let c = convert_column_def(&col("flag", TsqlDataType::Bit));
         let c = c.expect("BIT column should convert");
         assert_eq!(c.data_type, SqlDataType::Boolean);
@@ -1449,8 +1445,6 @@ mod tests {
 
     #[test]
     fn create_table_with_bit_column_maps_to_create_table() {
-        // BIT maps to Boolean, so a CREATE TABLE with a BIT column lowers
-        // (was: §0.6 None short-circuit before the Bit → Boolean mapping).
         let stmts = crate::parse("CREATE TABLE t (flag BIT)").unwrap_or_default();
         let stmt = stmts.first().expect("CREATE TABLE t (flag BIT) parses");
         let common = to_common_sql(stmt);
