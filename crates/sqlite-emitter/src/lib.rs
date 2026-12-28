@@ -56,7 +56,7 @@ mod error;
 mod function_mapper;
 
 pub use config::EmitterConfig;
-pub use converters::FunctionConverter;
+pub use converters::{FunctionConverter, FunctionMapping};
 pub use error::EmitError;
 
 use common_sql::ast::clause::{GroupByItem, OrderByClause, SortDirection};
@@ -661,11 +661,27 @@ impl SqliteEmitter {
             return self.emit_datediff(name, args);
         }
 
-        // 関数名を変換（T-SQL → SQLite）
-        let sqlite_name = function_mapper::map_function_name(&upper_name)
-            .map(str::to_string)
-            .unwrap_or_else(|| name.value().to_string());
-        self.write(&sqlite_name);
+        if upper_name == "CHARINDEX" && args.len() == 2 {
+            return self.emit_charindex(args);
+        }
+
+        if upper_name == "CONVERT" {
+            return self.emit_convert(args);
+        }
+
+        if upper_name == "DATEPART" && args.len() == 2 {
+            return self.emit_datepart(args);
+        }
+
+        let mapped_name = match FunctionConverter::map_function_call(&upper_name) {
+            Some(FunctionMapping::CompleteCall(text)) => {
+                self.write(text);
+                return Ok(());
+            }
+            Some(FunctionMapping::Rename(sqlite_name)) => sqlite_name.to_string(),
+            None => name.value().to_string(),
+        };
+        self.write(&mapped_name);
         self.write("(");
 
         if distinct {
@@ -681,6 +697,132 @@ impl SqliteEmitter {
 
         self.write(")");
         Ok(())
+    }
+
+    /// DATEADD関数をSQLite形式に変換
+    ///
+    /// T-SQL: DATEADD(datepart, number, date)
+    /// SQLite: date(date_expression, '+N days') または datetime(date_expression, '+N hours')
+    fn emit_charindex(&mut self, args: &[Expression]) -> Result<(), EmitError> {
+        self.write("instr(");
+        self.visit_expression(&args[1])?;
+        self.write(", ");
+        self.visit_expression(&args[0])?;
+        self.write(")");
+        Ok(())
+    }
+
+    fn emit_convert(&mut self, args: &[Expression]) -> Result<(), EmitError> {
+        if args.len() != 2 {
+            return Err(EmitError::UnsupportedFunction(format!(
+                "CONVERT: expected 2 arguments, got {}",
+                args.len()
+            )));
+        }
+        let data_type = Self::type_expression_to_data_type(&args[0]).ok_or_else(|| {
+            EmitError::UnsupportedFunction(format!(
+                "CONVERT: unsupported target type: {}",
+                Self::describe_type_expression(&args[0])
+            ))
+        })?;
+        self.write("CAST(");
+        self.visit_expression(&args[1])?;
+        self.write(" AS ");
+        self.write(&Self::emit_data_type(&data_type));
+        self.write(")");
+        Ok(())
+    }
+
+    fn emit_datepart(&mut self, args: &[Expression]) -> Result<(), EmitError> {
+        let unit = match &args[0] {
+            Expression::Literal(Literal::String(s)) => s.to_lowercase(),
+            Expression::Identifier(ident) => ident.value().to_lowercase(),
+            _ => {
+                return Err(EmitError::UnsupportedFunction(
+                    "DATEPART: first argument must be a string literal or identifier".to_string(),
+                ));
+            }
+        };
+        let format = FunctionConverter::map_datepart_to_strftime_format(&unit).ok_or_else(|| {
+            EmitError::UnsupportedFunction(format!("DATEPART: unsupported datepart: {unit}"))
+        })?;
+        self.write("strftime('");
+        self.write(format);
+        self.write("', ");
+        self.visit_expression(&args[1])?;
+        self.write(")");
+        Ok(())
+    }
+
+    fn describe_type_expression(expr: &Expression) -> String {
+        match expr {
+            Expression::Identifier(ident) => ident.value().to_string(),
+            Expression::Function { name, .. } => name.value().to_string(),
+            _ => "expression".to_string(),
+        }
+    }
+
+    fn type_expression_to_data_type(expr: &Expression) -> Option<DataType> {
+        match expr {
+            Expression::Identifier(ident) => {
+                Self::simple_type_name(&ident.value().to_uppercase())
+            }
+            Expression::Function { name, args, .. } => {
+                let upper = name.value().to_uppercase();
+                let length = match args.first() {
+                    Some(Expression::Literal(Literal::Integer(n))) => Some(*n as u64),
+                    _ => None,
+                };
+                match upper.as_str() {
+                    "CHAR" => Some(DataType::Char { length }),
+                    "NCHAR" => Some(DataType::NChar { length }),
+                    "VARCHAR" => Some(DataType::VarChar { length }),
+                    "NVARCHAR" => Some(DataType::NVarChar { length }),
+                    "BINARY" => Some(DataType::Binary { length }),
+                    "VARBINARY" => Some(DataType::VarBinary { length }),
+                    "FLOAT" => Some(DataType::DoublePrecision),
+                    "DECIMAL" | "NUMERIC" => {
+                        let precision = length.map(|value| value as u8);
+                        let scale = match args.get(1) {
+                            Some(Expression::Literal(Literal::Integer(n))) => Some(*n as u8),
+                            _ => None,
+                        };
+                        if upper == "DECIMAL" {
+                            Some(DataType::Decimal { precision, scale })
+                        } else {
+                            Some(DataType::Numeric { precision, scale })
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn simple_type_name(upper: &str) -> Option<DataType> {
+        match upper {
+            "TINYINT" => Some(DataType::TinyInt),
+            "SMALLINT" => Some(DataType::SmallInt),
+            "INT" | "INTEGER" => Some(DataType::Int),
+            "BIGINT" => Some(DataType::BigInt),
+            "BIT" => Some(DataType::Boolean),
+            "REAL" => Some(DataType::Real),
+            "FLOAT" | "DOUBLE" => Some(DataType::DoublePrecision),
+            "TEXT" => Some(DataType::Text),
+            "NTEXT" => Some(DataType::NText),
+            "VARCHAR" => Some(DataType::VarChar { length: None }),
+            "NVARCHAR" => Some(DataType::NVarChar { length: None }),
+            "CHAR" => Some(DataType::Char { length: None }),
+            "NCHAR" => Some(DataType::NChar { length: None }),
+            "DATE" => Some(DataType::Date),
+            "DATETIME" | "DATETIME2" | "SMALLDATETIME" => {
+                Some(DataType::DateTime { precision: None })
+            }
+            "BLOB" | "IMAGE" => Some(DataType::Blob),
+            "UNIQUEIDENTIFIER" => Some(DataType::Uuid),
+            _ => None,
+        }
     }
 
     /// DATEADD関数をSQLite形式に変換
@@ -706,9 +848,20 @@ impl SqliteEmitter {
             }
         };
 
-        // 第2引数: number (整数リテラル)
+        // 第2引数: number (整数リテラル、負数は単項マイナス)
         let number = match &args[1] {
             Expression::Literal(Literal::Integer(n)) => *n,
+            Expression::UnaryOp {
+                op: UnaryOperator::Minus,
+                expr,
+            } => match expr.as_ref() {
+                Expression::Literal(Literal::Integer(n)) => -*n,
+                other => {
+                    return Err(EmitError::UnsupportedFunction(format!(
+                        "DATEADD: second argument must be an integer literal, got {other:?}"
+                    )));
+                }
+            },
             _ => {
                 return Err(EmitError::UnsupportedFunction(
                     "DATEADD: second argument must be an integer literal".to_string(),
@@ -2471,23 +2624,5 @@ mod tests {
         let mut emitter = SqliteEmitter::default();
         let sql = emitter.emit(&ddl).unwrap();
         assert_eq!(sql, "DROP TABLE \"t\"");
-    }
-
-    // ============================================================
-    // function_mapper (AST 非依存、互換性確認)
-    // ============================================================
-
-    #[test]
-    fn test_function_name_mapping_table() {
-        // function_mapper は AST に依存しないため変更なし。互換性を再確認。
-        assert_eq!(function_mapper::map_function_name("LEN"), Some("length"));
-        assert_eq!(
-            function_mapper::map_function_name("GETDATE"),
-            Some("datetime('now')")
-        );
-        assert_eq!(function_mapper::map_function_name("ISNULL"), Some("ifnull"));
-        assert_eq!(function_mapper::map_function_name("COUNT"), Some("count"));
-        assert_eq!(function_mapper::map_function_name("CEILING"), Some("ceil"));
-        assert_eq!(function_mapper::map_function_name("SUM"), Some("sum"));
     }
 }

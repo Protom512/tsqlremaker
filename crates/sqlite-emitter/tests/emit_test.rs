@@ -113,3 +113,44 @@ fn test_emit_select_distinct() {
     assert!(sqlite_sql.contains("SELECT"));
     assert!(!sqlite_sql.contains("DISTINCT"));
 }
+
+#[test]
+fn test_emit_getdate_and_getutcdate_are_complete_calls() {
+    for sql in ["SELECT GETDATE()", "SELECT GETUTCDATE()"] {
+        let statements = parse(sql).unwrap();
+        let common_stmt = to_common_sql(&statements[0]).unwrap();
+
+        let config = EmitterConfig::default();
+        let mut emitter = SqliteEmitter::new(config);
+        let sqlite_sql = emitter.emit(&common_stmt).unwrap();
+
+        assert!(
+            sqlite_sql.contains("datetime('now')"),
+            "{sql}: expected datetime('now') in output, got: {sqlite_sql}"
+        );
+        assert!(
+            !sqlite_sql.contains(")()"),
+            "{sql}: extra empty arg list must not be appended, got: {sqlite_sql}"
+        );
+    }
+}
+
+#[test]
+fn test_emit_insert_values_getdate() {
+    let sql = "INSERT INTO events (name, created_at) VALUES ('x', GETDATE())";
+    let statements = parse(sql).unwrap();
+    let common_stmt = to_common_sql(&statements[0]).unwrap();
+
+    let config = EmitterConfig::default();
+    let mut emitter = SqliteEmitter::new(config);
+    let sqlite_sql = emitter.emit(&common_stmt).unwrap();
+
+    assert!(
+        sqlite_sql.contains("datetime('now')"),
+        "expected datetime('now') in output, got: {sqlite_sql}"
+    );
+    assert!(
+        !sqlite_sql.contains(")()"),
+        "extra empty arg list must not be appended, got: {sqlite_sql}"
+    );
+}

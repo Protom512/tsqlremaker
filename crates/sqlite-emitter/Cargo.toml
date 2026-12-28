@@ -19,6 +19,8 @@ thiserror = { workspace = true }
 rstest = { workspace = true }
 # テストでの T-SQL → common_sql 変換フィクスチャ構築のみに使用 (lib 本体は非依存)。
 tsql-parser = { path = "../tsql-parser" }
+# E2E テストでのインプロセス実行 SQLite。
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 [lints]
 workspace = true

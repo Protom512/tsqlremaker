@@ -37,8 +37,79 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FunctionConverter;
 
+/// 関数マッピングの表現
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FunctionMapping {
+    /// 関数名の置換のみ。元の引数をそのまま描画する。
+    Rename(&'static str),
+    /// 引数を含む完結した呼び出し式。そのまま出力し、元の引数は描画しない。
+    CompleteCall(&'static str),
+}
+
 impl FunctionConverter {
-    /// T-SQL 関数名を SQLite 関数名にマッピングする。
+    /// T-SQL 関数呼び出しを SQLite 表現へマッピングする（単一のマッピングテーブル）。
+    ///
+    /// 大文字小文字を区別しない。マッピングがない場合は `None` を返す。
+    ///
+    /// # Arguments
+    ///
+    /// * `name` - T-SQL 関数名（大文字）
+    #[must_use]
+    pub fn map_function_call(name: &str) -> Option<FunctionMapping> {
+        match name {
+            // 日付時刻関数
+            "GETDATE" | "GETUTCDATE" => Some(FunctionMapping::CompleteCall("datetime('now')")),
+            "DATENAME" => Some(FunctionMapping::Rename("strftime")),
+            "DATEPART" => Some(FunctionMapping::Rename("strftime")),
+
+            // 文字列関数
+            "LEN" => Some(FunctionMapping::Rename("length")),
+            "DATALENGTH" => Some(FunctionMapping::Rename("length")),
+            "CHARINDEX" => Some(FunctionMapping::Rename("instr")),
+            "LEFT" => Some(FunctionMapping::Rename("substr")),
+            "RIGHT" => Some(FunctionMapping::Rename("substr")),
+            "REPLACE" => Some(FunctionMapping::Rename("replace")),
+            "SUBSTRING" => Some(FunctionMapping::Rename("substr")),
+            "LTRIM" => Some(FunctionMapping::Rename("ltrim")),
+            "RTRIM" => Some(FunctionMapping::Rename("rtrim")),
+            "TRIM" => Some(FunctionMapping::Rename("trim")),
+            "UPPER" => Some(FunctionMapping::Rename("upper")),
+            "LOWER" => Some(FunctionMapping::Rename("lower")),
+
+            // 数学関数
+            "ABS" => Some(FunctionMapping::Rename("abs")),
+            "CEILING" => Some(FunctionMapping::Rename("ceil")),
+            "FLOOR" => Some(FunctionMapping::Rename("floor")),
+            "POWER" => Some(FunctionMapping::Rename("pow")),
+            "ROUND" => Some(FunctionMapping::Rename("round")),
+            "SQRT" => Some(FunctionMapping::Rename("sqrt")),
+
+            // 集計関数（SQLite でも同じ名前、小文字化のみ）
+            "COUNT" => Some(FunctionMapping::Rename("count")),
+            "SUM" => Some(FunctionMapping::Rename("sum")),
+            "AVG" => Some(FunctionMapping::Rename("avg")),
+            "MIN" => Some(FunctionMapping::Rename("min")),
+            "MAX" => Some(FunctionMapping::Rename("max")),
+
+            // NULL 処理
+            "ISNULL" => Some(FunctionMapping::Rename("ifnull")),
+            "COALESCE" => Some(FunctionMapping::Rename("coalesce")),
+
+            "SYSDATETIME" => Some(FunctionMapping::CompleteCall("datetime('now')")),
+            "SYSUTCDATETIME" => Some(FunctionMapping::CompleteCall("datetime('now')")),
+            "PI" => Some(FunctionMapping::CompleteCall("3.141592653589793")),
+            "ASCII" => Some(FunctionMapping::Rename("unicode")),
+
+            _ => None,
+        }
+    }
+
+    /// T-SQL 関数名を SQLite 関数名にマッピングする（旧形式ビュー）。
+    ///
+    /// [`FunctionConverter::map_function_call`] の単一テーブルから導出される
+    /// 後方互換ビュー。完結した呼び出し式 (例: `datetime('now')`) はその
+    /// 文字列をそのまま返す。新規コードは
+    /// [`FunctionConverter::map_function_call`] を使用すること。
     ///
     /// 大文字小文字を区別しない。マッピングがない場合は `None` を返す。
     ///
@@ -47,45 +118,9 @@ impl FunctionConverter {
     /// * `name` - T-SQL 関数名（大文字）
     #[must_use]
     pub fn map_function_name(name: &str) -> Option<&'static str> {
-        match name {
-            // 日付時刻関数
-            "GETDATE" | "GETUTCDATE" => Some("datetime('now')"),
-            "DATENAME" => Some("strftime"),
-            "DATEPART" => Some("strftime"),
-
-            // 文字列関数
-            "LEN" => Some("length"),
-            "CHARINDEX" => Some("instr"),
-            "LEFT" => Some("substr"),
-            "RIGHT" => Some("substr"),
-            "REPLACE" => Some("replace"),
-            "SUBSTRING" => Some("substr"),
-            "LTRIM" => Some("ltrim"),
-            "RTRIM" => Some("rtrim"),
-            "TRIM" => Some("trim"),
-            "UPPER" => Some("upper"),
-            "LOWER" => Some("lower"),
-
-            // 数学関数
-            "ABS" => Some("abs"),
-            "CEILING" => Some("ceil"),
-            "FLOOR" => Some("floor"),
-            "POWER" => Some("pow"),
-            "ROUND" => Some("round"),
-            "SQRT" => Some("sqrt"),
-
-            // 集計関数（SQLite でも同じ名前、小文字化のみ）
-            "COUNT" => Some("count"),
-            "SUM" => Some("sum"),
-            "AVG" => Some("avg"),
-            "MIN" => Some("min"),
-            "MAX" => Some("max"),
-
-            // NULL 処理
-            "ISNULL" => Some("ifnull"),
-            "COALESCE" => Some("coalesce"),
-
-            _ => None,
+        match FunctionConverter::map_function_call(name) {
+            Some(FunctionMapping::Rename(s) | FunctionMapping::CompleteCall(s)) => Some(s),
+            None => None,
         }
     }
 
@@ -108,6 +143,23 @@ impl FunctionConverter {
             "minute" | "mi" | "n" => Some(("minutes", 1)),
             "second" | "ss" | "s" => Some(("seconds", 1)),
             "millisecond" | "ms" => None,
+            _ => None,
+        }
+    }
+
+    /// DATEPART の単位を strftime の書式指定に変換する。
+    ///
+    /// 例: `"year"` → `"%Y"`, `"minute"` → `"%M"`。
+    /// 対応しない単位は `None` を返す。
+    #[must_use]
+    pub fn map_datepart_to_strftime_format(datepart: &str) -> Option<&'static str> {
+        match datepart {
+            "year" | "yyyy" | "yy" => Some("%Y"),
+            "month" | "mm" | "m" => Some("%m"),
+            "day" | "dd" | "d" => Some("%d"),
+            "hour" | "hh" => Some("%H"),
+            "minute" | "mi" | "n" => Some("%M"),
+            "second" | "ss" | "s" => Some("%S"),
             _ => None,
         }
     }
@@ -366,32 +418,6 @@ mod tests {
     // レガシー自由関数との等価性 (振る舞い保存の回帰網)
     // T2 は function_mapper.rs を shim として残すため、両者が一致することを保証。
     // ============================================================
-
-    #[test]
-    fn test_parity_map_function_name_with_legacy() {
-        let cases = [
-            "GETDATE",
-            "GETUTCDATE",
-            "DATENAME",
-            "DATEPART",
-            "LEN",
-            "CHARINDEX",
-            "ISNULL",
-            "COALESCE",
-            "COUNT",
-            "CEILING",
-            "SQRT",
-            "UNKNOWN_FUNC",
-            "",
-        ];
-        for name in cases {
-            assert_eq!(
-                FunctionConverter::map_function_name(name),
-                function_mapper::map_function_name(name),
-                "divergence for map_function_name({name:?})"
-            );
-        }
-    }
 
     #[test]
     fn test_parity_map_datepart_to_modifier_with_legacy() {

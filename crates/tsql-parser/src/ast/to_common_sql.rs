@@ -888,14 +888,14 @@ fn convert_case(case: &CaseExpression) -> Option<SqlExpr> {
 // ALTER TABLE wiring (T2.3) consumes them.
 //
 // Parity contract (§0.6 short-circuit): any column whose `data_type` has no
-// destination (SmallDateTime/Bit/Money/SmallMoney) yields `None`, and a
+// destination (SmallDateTime/Money/SmallMoney) yields `None`, and a
 // statement that contains such a column yields `None` at the statement level.
 // Likewise a non-convertible constraint short-circuits the whole statement.
 
 /// Map a T-SQL [`TsqlDataType`] into the dialect-independent [`SqlDataType`].
 ///
-/// Returns `None` for the four T-SQL types that have no destination variant:
-/// `SmallDateTime`, `Bit`, `Money`, `SmallMoney`. Per §0.6, the caller
+/// Returns `None` for the three T-SQL types that have no destination variant:
+/// `SmallDateTime`, `Money`, `SmallMoney`. Per §0.6, the caller
 /// propagates this `None` upward so the enclosing statement becomes `None`
 /// rather than silently dropping the column.
 ///
@@ -906,9 +906,11 @@ fn convert_case(case: &CaseExpression) -> Option<SqlExpr> {
 /// - `Char` / `Binary` are struct variants `{ length: Option<u64> }`.
 /// - `VarChar` / `VarBinary` likewise carry `length: Option<u64>`.
 ///
-/// T-SQL has no source variant for the destination's `Boolean`, `Blob`,
-/// `Json`, `NChar`, `NVarChar`, `NText` — those destinations are simply never
-/// produced here.
+/// T-SQL's `Bit` maps to the destination's `Boolean` (all three emitters have
+/// an output for it: MySQL `TINYINT(1)`, PostgreSQL `BOOLEAN`, SQLite
+/// `INTEGER`). T-SQL has no source variant for the destination's remaining
+/// `Blob`, `Json`, `NChar`, `NVarChar`, `NText` — those destinations are
+/// simply never produced here.
 fn convert_data_type(dt: &TsqlDataType) -> Option<SqlDataType> {
     let common = match dt {
         TsqlDataType::Int => SqlDataType::Int,
@@ -944,11 +946,11 @@ fn convert_data_type(dt: &TsqlDataType) -> Option<SqlDataType> {
             length: o.map(u64::from),
         },
         TsqlDataType::UniqueIdentifier => SqlDataType::Uuid,
+        TsqlDataType::Bit => SqlDataType::Boolean,
         // No destination variant → None propagates to statement level (§0.6).
-        TsqlDataType::SmallDateTime
-        | TsqlDataType::Bit
-        | TsqlDataType::Money
-        | TsqlDataType::SmallMoney => return None,
+        TsqlDataType::SmallDateTime | TsqlDataType::Money | TsqlDataType::SmallMoney => {
+            return None;
+        }
     };
     Some(common)
 }
@@ -1173,12 +1175,19 @@ mod tests {
     }
 
     #[test]
-    fn data_type_unmappable_four_return_none() {
-        // §0.6: these four have no destination variant → None.
+    fn data_type_unmappable_three_return_none() {
+        // §0.6: these three have no destination variant → None.
         assert_eq!(convert_data_type(&TsqlDataType::SmallDateTime), None);
-        assert_eq!(convert_data_type(&TsqlDataType::Bit), None);
         assert_eq!(convert_data_type(&TsqlDataType::Money), None);
         assert_eq!(convert_data_type(&TsqlDataType::SmallMoney), None);
+    }
+
+    #[test]
+    fn data_type_bit_maps_to_boolean() {
+        assert_eq!(
+            convert_data_type(&TsqlDataType::Bit),
+            Some(SqlDataType::Boolean)
+        );
     }
 
     #[test]
@@ -1235,11 +1244,10 @@ mod tests {
     }
 
     #[test]
-    fn column_def_unmappable_type_yields_none() {
-        // §0.6 short-circuit: a column whose data_type has no destination
-        // yields None, which the statement level must propagate.
+    fn column_def_bit_maps_to_boolean() {
         let c = convert_column_def(&col("flag", TsqlDataType::Bit));
-        assert!(c.is_none(), "BIT column must yield None");
+        let c = c.expect("BIT column should convert");
+        assert_eq!(c.data_type, SqlDataType::Boolean);
     }
 
     #[test]
@@ -1436,14 +1444,16 @@ mod tests {
     }
 
     #[test]
-    fn create_table_with_unmappable_column_yields_none() {
-        // §0.6: BIT column → None propagates to the whole statement.
+    fn create_table_with_bit_column_maps_to_create_table() {
         let stmts = crate::parse("CREATE TABLE t (flag BIT)").unwrap_or_default();
-        if let Some(stmt) = stmts.first() {
-            assert!(
-                to_common_sql(stmt).is_none(),
-                "CREATE TABLE with BIT column must yield None (§0.6)"
-            );
+        let stmt = stmts.first().expect("CREATE TABLE t (flag BIT) parses");
+        let common = to_common_sql(stmt);
+        match common {
+            Some(SqlStmt::CreateTable(ct)) => {
+                assert_eq!(ct.columns.len(), 1);
+                assert_eq!(ct.columns[0].data_type, SqlDataType::Boolean);
+            }
+            other => panic!("expected CreateTable, got {other:?}"),
         }
     }
 

@@ -1,0 +1,12 @@
+SELECT ISNULL(NULL, 'dflt') AS v1;
+SELECT COALESCE(NULL, NULL, 7) AS v2;
+SELECT LEN('abcdef') AS v3;
+SELECT UPPER('tsql') AS v4;
+SELECT LOWER('SQL') AS v5;
+SELECT SUBSTRING('abcdefgh', 3, 4) AS v6;
+SELECT LTRIM('  pad') AS v7;
+SELECT RTRIM('pad  ') AS v8;
+SELECT REPLACE('a-b-c', '-', '+') AS v9;
+SELECT CHARINDEX('c', 'abcabc') AS v10;
+SELECT DATALENGTH('abcdef') AS v11;
+SELECT ASCII('A') AS v12;

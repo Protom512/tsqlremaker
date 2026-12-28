@@ -1270,9 +1270,9 @@ fn table_alias_constructs() {
 //   * `BatchSeparator`           -> `None` (unchanged)
 //
 // Per design.md §0.6, a CREATE TABLE whose column list contains a DataType
-// with no common-sql destination (Bit/Money/SmallMoney/SmallDateTime) short-
-// circuits the whole statement to None (parity with convert_select). Only
-// UniqueIdentifier maps (to Uuid) and returns Some.
+// with no common-sql destination (Money/SmallMoney/SmallDateTime) short-
+// circuits the whole statement to None (parity with convert_select). Bit maps
+// to Boolean, UniqueIdentifier maps to Uuid, and both return Some.
 // ===================================================================
 
 use crate::ast::{
@@ -1444,9 +1444,10 @@ fn batch_separator_returns_none_unchanged() {
 
 // --- DataType short-circuit (design.md §0.6) ---
 //
-// Bit / Money / SmallMoney / SmallDateTime have no common-sql destination:
-// the whole CREATE TABLE returns None (parity with convert_select's whole-
-// statement None contract). UniqueIdentifier maps to Uuid and returns Some.
+// Money / SmallMoney / SmallDateTime have no common-sql destination: the
+// whole CREATE TABLE returns None (parity with convert_select's whole-
+// statement None contract). Bit maps to Boolean; UniqueIdentifier maps to
+// Uuid; both return Some.
 
 fn table_with_col(dt: TsqlDataType) -> Statement {
     let td = table_def("t", vec![col_def("c", dt)]);
@@ -1454,8 +1455,40 @@ fn table_with_col(dt: TsqlDataType) -> Statement {
 }
 
 #[test]
-fn create_table_bit_column_short_circuits_to_none() {
-    assert!(to_common_sql(&table_with_col(TsqlDataType::Bit)).is_none());
+fn create_table_bit_column_maps_to_boolean() {
+    let stmt = table_with_col(TsqlDataType::Bit);
+    let Some(CsqlStmt::CreateTable(boxed)) = to_common_sql(&stmt) else {
+        panic!("expected Some(CreateTable) for Bit");
+    };
+    let col = &boxed.columns[0];
+    assert_eq!(col.data_type, common_sql::ast::DataType::Boolean);
+}
+
+#[test]
+fn create_table_with_bit_column_lowers_to_create_table() {
+    let td = table_def(
+        "products",
+        vec![
+            col_def("id", TsqlDataType::Int),
+            col_def("is_active", TsqlDataType::Bit),
+            col_def("name", TsqlDataType::Varchar(Some(50))),
+        ],
+    );
+    let stmt = Statement::Create(Box::new(CreateStatement::Table(td)));
+    let Some(CsqlStmt::CreateTable(boxed)) = to_common_sql(&stmt) else {
+        panic!("expected Some(CreateTable) for mixed-type table with BIT");
+    };
+    assert_eq!(boxed.name.name(), "products");
+    assert_eq!(boxed.columns.len(), 3);
+    assert_eq!(boxed.columns[0].data_type, common_sql::ast::DataType::Int);
+    assert_eq!(
+        boxed.columns[1].data_type,
+        common_sql::ast::DataType::Boolean
+    );
+    assert_eq!(
+        boxed.columns[2].data_type,
+        common_sql::ast::DataType::VarChar { length: Some(50) }
+    );
 }
 
 #[test]

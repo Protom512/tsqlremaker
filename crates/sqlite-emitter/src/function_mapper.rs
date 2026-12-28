@@ -15,23 +15,6 @@
 
 use crate::converters::FunctionConverter;
 
-/// T-SQL 関数名を SQLite 関数名にマッピングする。
-///
-/// 大文字小文字を区別しない。マッピングがない場合は `None` を返す。
-///
-/// # Arguments
-///
-/// * `name` - T-SQL 関数名（大文字）
-///
-/// # Deprecation
-///
-/// 後方互換のため残置されています。新規コードは
-/// [`FunctionConverter::map_function_name`] を使用してください。
-#[must_use]
-pub fn map_function_name(name: &str) -> Option<&'static str> {
-    FunctionConverter::map_function_name(name)
-}
-
 /// T-SQL の datepart 文字列を SQLite の修飾子単位に変換する。
 ///
 /// DATEADD 用: 戻り値は `("unit", multiplier)`。
@@ -81,38 +64,6 @@ pub fn is_date_datepart(datepart: &str) -> bool {
 #[allow(clippy::expect_used)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_map_function_name_string_functions() {
-        assert_eq!(map_function_name("LEN"), Some("length"));
-        assert_eq!(map_function_name("CHARINDEX"), Some("instr"));
-        assert_eq!(map_function_name("SUBSTRING"), Some("substr"));
-        assert_eq!(map_function_name("REPLACE"), Some("replace"));
-    }
-
-    #[test]
-    fn test_map_function_name_datetime_functions() {
-        assert_eq!(map_function_name("GETDATE"), Some("datetime('now')"));
-        assert_eq!(map_function_name("GETUTCDATE"), Some("datetime('now')"));
-    }
-
-    #[test]
-    fn test_map_function_name_aggregate_functions() {
-        assert_eq!(map_function_name("COUNT"), Some("count"));
-        assert_eq!(map_function_name("SUM"), Some("sum"));
-        assert_eq!(map_function_name("AVG"), Some("avg"));
-    }
-
-    #[test]
-    fn test_map_function_name_null_handling() {
-        assert_eq!(map_function_name("ISNULL"), Some("ifnull"));
-        assert_eq!(map_function_name("COALESCE"), Some("coalesce"));
-    }
-
-    #[test]
-    fn test_map_function_name_unknown() {
-        assert_eq!(map_function_name("UNKNOWN_FUNC"), None);
-    }
 
     #[test]
     fn test_map_datepart_to_modifier() {

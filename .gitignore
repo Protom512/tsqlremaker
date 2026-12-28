@@ -141,3 +141,10 @@ node_modules/
 # VSCode extension build output
 editors/vscode/out/
 coverage/
+
+/agent_state.py
+/dogfooding/
+/factory.py
+/justfile
+/lessons.md
+/loop.py
